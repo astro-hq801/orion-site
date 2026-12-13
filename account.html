@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORION Account</title>
+<link rel="icon" href="assets/orion_icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<section><div class="wrap narrow">
+	<div id="signedOut" class="panel hidden">
+		<h2>Your ORION account</h2>
+		<p>The same username and password you use in the game.</p>
+		<div class="tabs"><button class="btn on" id="tabIn">Sign in</button><button class="btn" id="tabUp">Create account</button></div>
+		<form id="form">
+			<label for="user">Username</label><input id="user" autocomplete="username" required>
+			<label for="pass">Password</label><input id="pass" type="password" autocomplete="current-password" minlength="6" required>
+			<button class="btn primary" style="width:100%;margin-top:18px" id="go">Sign in</button>
+		</form>
+		<div id="msg" class="msg"></div>
+	</div>
+	<div id="signedIn" class="panel hidden">
+		<h2 id="hello"></h2>
+		<p>Bundles you own:</p>
+		<div id="owned" style="margin-bottom:18px"></div>
+		<div class="row"><a class="btn primary" href="shop.html">Shop</a><a class="btn" href="mods.html#publish">Publish a mod</a><button class="btn" id="out">Sign out</button></div>
+	</div>
+</div></section>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+(async () => {
+	const user = await renderChrome("account");
+	const next = new URLSearchParams(location.search).get("next");
+	if (!user) {
+		$("#signedOut").classList.remove("hidden");
+		let mode = "in";
+		const setMode = (m) => {
+			mode = m;
+			$("#tabIn").classList.toggle("on", m === "in");
+			$("#tabUp").classList.toggle("on", m === "up");
+			$("#go").textContent = m === "in" ? "Sign in" : "Create account";
+			$("#pass").autocomplete = m === "in" ? "current-password" : "new-password";
+		};
+		$("#tabIn").onclick = () => setMode("in");
+		$("#tabUp").onclick = () => setMode("up");
+		$("#form").onsubmit = async (e) => {
+			e.preventDefault();
+			$("#go").disabled = true;
+			try {
+				await (mode === "in" ? signIn : signUp)($("#user").value.trim(), $("#pass").value);
+				location.href = next && /^[a-z]+\.html(#\w+)?$/.test(next) ? next : "account.html";
+			} catch (err) { showMsg($("#msg"), "err", err.message); }
+			$("#go").disabled = false;
+		};
+		return;
+	}
+	$("#signedIn").classList.remove("hidden");
+	const { owned, creator } = await ownership();
+	$("#hello").innerHTML = `Hi, ${esc(usernameOf(user))} ${creator ? '<span class="badge creator">Creator ©</span>' : ""}`;
+	const names = creator || owned.has("all") ? ["Every bundle"] : BUNDLES.filter((b) => owned.has(b.id)).map((b) => b.name);
+	$("#owned").innerHTML = names.length ? names.map((n) => `<span class="badge owned" style="margin:0 6px 6px 0">${esc(n)}</span>`).join("") : '<span style="color:var(--text-2)">None yet.</span>';
+	$("#out").onclick = async () => { await sb.auth.signOut(); location.href = "index.html"; };
+})();
+</script>
+</body>
+</html>

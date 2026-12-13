@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORION Shop</title>
+<link rel="icon" href="assets/orion_icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<section><div class="wrap">
+	<h1>Shop</h1>
+	<p>Bundles belong to your ORION account. Buy here, then sign in to the game with the same username and they show as owned.</p>
+	<div id="msg" class="msg"></div>
+	<div id="bundles" class="grid" style="margin-top:24px"></div>
+</div></section>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+(async () => {
+	const user = await renderChrome("shop");
+	const msg = $("#msg");
+	if (new URLSearchParams(location.search).get("orion") === "paid")
+		showMsg(msg, "ok", "Thanks! Your payment went through. The bundle shows as owned within a few seconds.");
+	else if (!user)
+		showMsg(msg, "info", "Sign in to buy bundles.");
+
+	const { owned, creator } = await ownership();
+	const all = creator || owned.has("all");
+	const cards = [...BUNDLES, ALL_PACK].map((b) => {
+		const has = all || owned.has(b.id);
+		const action = has
+			? `<span class="btn" aria-disabled="true">${creator ? "Creator" : "Owned"}</span>`
+			: user ? `<button class="btn primary" data-buy="${b.id}">Buy ${b.price}</button>`
+			: `<a class="btn primary" href="account.html?next=shop.html">Sign in to buy</a>`;
+		return `<div class="card bundle ${b.id === "all" ? "feature-all" : ""}">
+			<h3>${esc(b.name)} ${has ? '<span class="badge owned">Owned</span>' : ""}</h3>
+			<p>${esc(b.blurb)}</p>
+			${b.earn ? '<p><span class="badge free">Also free in the Luma maze</span></p>' : ""}
+			<div class="price">${b.price}</div>${action}</div>`;
+	});
+	$("#bundles").innerHTML = cards.join("");
+	document.querySelectorAll("[data-buy]").forEach((btn) => btn.addEventListener("click", async () => {
+		btn.disabled = true; btn.textContent = "Opening checkout…";
+		try { await buy(btn.dataset.buy); }
+		catch (e) { showMsg(msg, "err", e.message); btn.disabled = false; btn.textContent = "Try again"; }
+	}));
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORION Mods</title>
+<link rel="icon" href="assets/orion_icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<section><div class="wrap">
+	<h1>Mods</h1>
+	<p>Parts and planets made by players with ORION Studio. To install one, unzip it into the game's <code>Mods</code> folder and restart ORION.</p>
+	<div class="toolbar" style="margin-top:24px">
+		<input id="q" type="search" placeholder="Search mods" aria-label="Search mods">
+		<a class="btn primary" href="#publish">Publish a mod</a>
+	</div>
+	<div id="list" class="grid"></div>
+</div></section>
+
+<section id="publish"><div class="wrap narrow">
+	<div class="panel">
+		<h2>Publish a mod</h2>
+		<div id="pubOut"><p>Sign in with your ORION account to publish.</p><a class="btn primary" href="account.html?next=mods.html#publish">Sign in</a></div>
+		<form id="pub" class="hidden">
+			<p>Zip your mod folder (the one with <code>mod.json</code>) and fill in its details. Publishing the same mod id again replaces your earlier upload.</p>
+			<label for="modId">Mod id (from mod.json)</label><input id="modId" placeholder="yourname.bigtanks" pattern="[a-z0-9_.\-]{3,60}" required>
+			<label for="name">Name</label><input id="name" maxlength="60" required>
+			<label for="version">Version</label><input id="version" value="1.0.0" maxlength="20" required>
+			<label for="desc">Description</label><textarea id="desc" maxlength="600"></textarea>
+			<label for="zip">Mod .zip (max 20 MB)</label><input id="zip" type="file" accept=".zip,application/zip" required>
+			<label for="icon">Icon (optional .png)</label><input id="icon" type="file" accept="image/png">
+			<button class="btn primary" style="width:100%;margin-top:18px" id="send">Publish</button>
+		</form>
+		<div id="pubMsg" class="msg"></div>
+	</div>
+</div></section>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+const fileUrl = (path) => sb.storage.from("mods").getPublicUrl(path).data.publicUrl;
+let mods = [];
+
+function draw() {
+	const q = $("#q").value.trim().toLowerCase();
+	const shown = mods.filter((m) => !q || `${m.name} ${m.description} ${m.author} ${m.mod_id}`.toLowerCase().includes(q));
+	$("#list").innerHTML = shown.length ? shown.map((m) => `<div class="card mod">
+		${m.icon_path ? `<img class="mod-icon" src="${esc(fileUrl(m.icon_path))}" alt="">` : ""}
+		<h3>${esc(m.name)}</h3>
+		<div class="meta">v${esc(m.version)} · by ${esc(m.author)} · ${m.downloads} downloads</div>
+		<p>${esc(m.description)}</p>
+		<a class="btn small primary" data-dl="${m.id}" href="${esc(fileUrl(m.file_path))}" download>Download</a></div>`).join("")
+		: `<div class="empty" style="grid-column:1/-1">${mods.length ? "No mods match that search." : "No mods yet. Be the first to publish one."}</div>`;
+	document.querySelectorAll("[data-dl]").forEach((a) => a.addEventListener("click", () => sb.rpc("count_mod_download", { p_id: a.dataset.dl })));
+}
+
+async function load() {
+	const { data, error } = await sb.from("mods").select("*").order("downloads", { ascending: false }).limit(500);
+	if (error) { $("#list").innerHTML = '<div class="empty" style="grid-column:1/-1">The mods hub isn\'t set up yet.</div>'; return; }
+	mods = data; draw();
+}
+
+(async () => {
+	const user = await renderChrome("mods");
+	$("#q").addEventListener("input", draw);
+	load();
+	if (!user) return;
+	$("#pubOut").classList.add("hidden");
+	$("#pub").classList.remove("hidden");
+	$("#pub").onsubmit = async (e) => {
+		e.preventDefault();
+		const msg = $("#pubMsg"), send = $("#send");
+		const zip = $("#zip").files[0], icon = $("#icon").files[0];
+		const modId = $("#modId").value.trim().toLowerCase();
+		if (zip.size > 20 * 1024 * 1024) return showMsg(msg, "err", "That zip is over 20 MB.");
+		send.disabled = true; showMsg(msg, "info", "Uploading…");
+		try {
+			const existing = await sb.from("mods").select("id,user_id").eq("mod_id", modId).maybeSingle();
+			if (existing.data && existing.data.user_id !== user.id) throw new Error("Another player already uses that mod id.");
+			const zipPath = `${user.id}/${modId}.zip`;
+			let up = await sb.storage.from("mods").upload(zipPath, zip, { upsert: true, contentType: "application/zip" });
+			if (up.error) throw new Error(up.error.message);
+			let iconPath = null;
+			if (icon) {
+				iconPath = `${user.id}/${modId}.png`;
+				up = await sb.storage.from("mods").upload(iconPath, icon, { upsert: true, contentType: "image/png" });
+				if (up.error) throw new Error(up.error.message);
+			}
+			const row = { user_id: user.id, mod_id: modId, name: $("#name").value.trim(), version: $("#version").value.trim(),
+				description: $("#desc").value.trim(), author: usernameOf(user), file_path: zipPath, updated_at: new Date().toISOString() };
+			if (iconPath) row.icon_path = iconPath;
+			const res = existing.data ? await sb.from("mods").update(row).eq("id", existing.data.id) : await sb.from("mods").insert(row);
+			if (res.error) throw new Error(res.error.message);
+			showMsg(msg, "ok", existing.data ? "Mod updated." : "Mod published!");
+			$("#pub").reset(); load();
+		} catch (err) { showMsg(msg, "err", err.message); }
+		send.disabled = false;
+	};
+})();
+</script>
+</body>
+</html>
